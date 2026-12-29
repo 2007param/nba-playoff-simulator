@@ -1,4 +1,4 @@
-"""NBA Playoff Simulator: a Streamlit front end over the SQL in queries.sql."""
+"""NBA Playoff Simulator: SQL (queries.sql) for the data, numpy (simulation.py) for the games."""
 from urllib.parse import urlencode
 
 import pandas as pd
@@ -79,12 +79,12 @@ def current_teams():
     return rows
 
 
-@st.cache_data(max_entries=32, show_spinner="SQL...")
+@st.cache_data(max_entries=32, show_spinner="...")
 def playoffs(rows, n, edge):
     return db.simulate_playoffs(rows, n=n, edge=edge)
 
 
-@st.cache_data(max_entries=64, show_spinner="SQL...")
+@st.cache_data(max_entries=64, show_spinner="...")
 def series(rows, a, b, n, edge):
     return db.simulate_series(rows, a, b, n=n, edge=edge)
 
@@ -130,7 +130,7 @@ def team_picker(label, key, options, default):
 
 def home_page():
     st.markdown(f'<div class="hero"><h1>{t("Welcome to the NBA Playoff Simulator")} 🏀</h1>'
-                f'<p>{t("Monte Carlo odds for series and titles, computed with SQL on a SQLite database.")}</p></div>',
+                f'<p>{t("Monte Carlo odds for series and titles, simulated in Python with data from SQL.")}</p></div>',
                 unsafe_allow_html=True)
     a, b, c = st.columns(3)
     a.button(t("Get Started"), type="primary", on_click=go_to, args=("Title Odds",), width="stretch")
@@ -268,8 +268,10 @@ def queries_page():
     st.title(t("SQL Queries"))
     st.write(t("These are the queries the app runs, read straight from queries.sql."))
     for name, sql in db.SQL.items():
-        with st.expander(name, expanded=name == "play_round"):
+        with st.expander(name, expanded=name == "lesson1_conferences"):
             st.code(sql, language="sql")
+            if name.startswith("lesson"):
+                st.dataframe(pd.DataFrame(db.lesson_result(current_teams(), name)), hide_index=True)
     st.download_button(t("Download the SQL file"), "\n\n".join(f"-- name: {k}\n{v}" for k, v in db.SQL.items()),
                        "queries.sql", "text/plain")
 
@@ -426,7 +428,7 @@ PAGES = {
     "Title Page": home_page, "Title Odds": title_odds_page, "Series Matchup": series_page,
     "Single Game": single_game_page, "Team Stats": team_stats_page, "Data Workspace": workspace_page,
     "SQL Queries": queries_page, "Interactive Page": interactive_page, "Chatbot": chatbot_page,
-    "About Us": text_page("About Us", "A student project by Param Patel that estimates NBA playoff odds with Monte Carlo simulation in SQL."),
+    "About Us": text_page("About Us", "A student project by Param Patel that estimates NBA playoff odds with Monte Carlo simulation in Python and SQL."),
     "FAQs": text_page("FAQs", *TOPICS.values()),
     "Security": text_page("Security", "Passwords are stored only as salted hashes. The SQL box is read-only, so it cannot change any data."),
     "Privacy Policy": text_page("Privacy Policy", "Uploaded files stay in your browser session. Accounts and forms are saved in the app's local database, which can reset at any time."),

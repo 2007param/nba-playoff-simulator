@@ -41,3 +41,8 @@ def test_workspace_is_read_only(sql):
 def test_workspace_select_works():
     names, rows = db.run_user_query(TEAMS, "SELECT COUNT(*) AS n FROM teams")
     assert names == ["n"] and rows == [[30]]
+
+
+@pytest.mark.parametrize("name", [n for n in db.SQL if n.startswith("lesson")])
+def test_lesson_queries_return_rows(name):
+    assert db.lesson_result(TEAMS, name)
