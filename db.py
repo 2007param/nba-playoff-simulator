@@ -58,16 +58,3 @@ def simulate_playoffs(teams, games, n=5_000, edge=HOME_EDGE, seed=1, injured=Non
     table = query(teams, games, "team_table", edge, injured=injured, points=points)
     np.random.seed(seed)
     return simulation.simulate_playoffs(table, n, edge)
-
-
-def playoff_paths(teams, games, n=5_000, edge=HOME_EDGE, seed=1, injured=None, points=0.0):
-    """Same simulations as above, but give back every game each team played."""
-    table = query(teams, games, "team_table", edge, injured=injured, points=points)
-    np.random.seed(seed)
-    log = []
-    simulation.simulate_playoffs(table, n, edge, log)
-    log = pd.DataFrame(log, columns=["round", "team", "opponent"])
-    # each game counts for both teams
-    both = pd.concat([log, log.rename(columns={"team": "opponent", "opponent": "team"})])
-    names = dict(enumerate(table["team"]))
-    return both.assign(team=both["team"].map(names), opponent=both["opponent"].map(names))

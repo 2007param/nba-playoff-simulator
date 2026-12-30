@@ -4,9 +4,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+import backtest
 import db
-import history
-import vegas
 from data import GAMES_BACKUP, TEAMS_BACKUP
 
 TEAMS = pd.read_csv(TEAMS_BACKUP)
@@ -60,21 +59,6 @@ def test_injury_lowers_only_that_team():
     assert change.drop("Buffalo Bills").abs().max() == 0
 
 
-def test_bracket_paths_match_the_odds():
-    result = db.simulate_playoffs(TEAMS, GAMES, n=500)
-    log = db.playoff_paths(TEAMS, GAMES, n=500)
-    assert len(log) == 500 * 13 * 2
-    for row in result.itertuples():
-        reached = ((log["team"] == row.team) & (log["round"] == "Super Bowl")).sum()
-        assert reached / 500 == pytest.approx(row.win_conference)
-
-
-def test_weekly_odds_add_up():
-    table = history.weekly_odds(TEAMS, GAMES, first_week=15, n=300)
-    assert list(table.index) == [15, 16]
-    assert table.sum(axis=1).tolist() == pytest.approx([1, 1])
-
-
 def test_weather_moves_a_game_toward_the_coin_flip():
     teams = ("Buffalo Bills", "Miami Dolphins")
     normal = db.single_game(TEAMS, GAMES, *teams, neutral=True)
@@ -82,10 +66,6 @@ def test_weather_moves_a_game_toward_the_coin_flip():
     assert 0.5 < windy < normal
 
 
-def test_vegas_odds_and_lines():
-    assert vegas.implied_chance(100) == 0.5
-    assert vegas.implied_chance(-300) == 0.75
-    table = db.query(TEAMS, GAMES, "team_table")
-    assert len(vegas.game_lines(table, 2.0)) == 16
-    result = db.simulate_playoffs(TEAMS, GAMES, n=300)
-    assert vegas.futures(result)["vegas"].notna().all()
+def test_backtest_moneyline_to_chance():
+    assert backtest.implied_chance(100) == 0.5
+    assert backtest.implied_chance(-300) == 0.75

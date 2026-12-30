@@ -10,11 +10,17 @@ import pandas as pd
 
 import db
 from simulation import simulate_playoffs, win_chance
-from vegas import implied_chance
 
 FOLDER = Path(__file__).parent
 TEAMS = pd.read_csv(FOLDER / "backtest_teams_2025.csv")  # final 2025 standings
 GAMES = pd.read_csv(FOLDER / "backtest_games_2025.csv")  # weeks 19-22 = playoffs
+
+
+def implied_chance(american_odds):
+    """+260 means bet 100 to win 260, so the break-even chance is 100 / 360."""
+    if american_odds > 0:
+        return 100 / (american_odds + 100)
+    return -american_odds / (-american_odds + 100)
 
 
 def predict_games(rounds, first_week=5):

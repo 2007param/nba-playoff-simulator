@@ -19,38 +19,33 @@ def play_game(home, away, chance):
     return np.random.choice([home, away], p=[chance, 1 - chance])
 
 
-def play_conference(chances, seeds, log):
+def play_conference(chances, seeds):
     """Three rounds for one conference. seeds[0] is the 1 seed.
 
     Numbers 0 to 6 below are places in the seeding, so a smaller number
-    is a better seed and plays at home. Every game is written down in log.
+    is a better seed and plays at home.
     """
-    def game(round_name, high, low):
+    def game(high, low):
         home, away = seeds[high], seeds[low]
-        if log is not None:
-            log.append((round_name, home, away))
         winner = play_game(home, away, chances[home, away])
         if winner == seeds[high]:
             return high
         return low
 
     # wild card round: the 1 seed rests, 2 vs 7, 3 vs 6, 4 vs 5
-    left = sorted([game("Wild card", 1, 6), game("Wild card", 2, 5), game("Wild card", 3, 4)])
+    left = sorted([game(1, 6), game(2, 5), game(3, 4)])
 
     # divisional round: the 1 seed plays the worst seed left
-    first = game("Divisional", 0, left[2])
-    second = game("Divisional", left[0], left[1])
+    first = game(0, left[2])
+    second = game(left[0], left[1])
 
     # conference championship
-    champion = game("Conference title", min(first, second), max(first, second))
+    champion = game(min(first, second), max(first, second))
     return seeds[champion]
 
 
-def simulate_playoffs(standings, n, edge, log=None):
-    """Play the whole postseason n times and count how often each team wins.
-
-    Give log an empty list to get back every simulated game (for the bracket page).
-    """
+def simulate_playoffs(standings, n, edge):
+    """Play the whole postseason n times and count how often each team wins."""
     if not isinstance(standings, bpd.DataFrame):
         standings = bpd.DataFrame(data=standings)
     ratings = np.array(standings.get("rating"))
@@ -69,10 +64,8 @@ def simulate_playoffs(standings, n, edge, log=None):
     nfc_winners = np.array([], dtype=int)
     champions = np.array([], dtype=int)
     for i in range(n):
-        afc_winner = play_conference(home_chances, afc, log)
-        nfc_winner = play_conference(home_chances, nfc, log)
-        if log is not None:
-            log.append(("Super Bowl", afc_winner, nfc_winner))
+        afc_winner = play_conference(home_chances, afc)
+        nfc_winner = play_conference(home_chances, nfc)
         chance = neutral_chances[afc_winner, nfc_winner]
         champion = play_game(afc_winner, nfc_winner, chance)
 
