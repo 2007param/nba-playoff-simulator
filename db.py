@@ -1,6 +1,5 @@
 """Put the team stats into SQLite, run queries.sql, and start the simulations."""
 import sqlite3
-import time
 from pathlib import Path
 
 import numpy as np
@@ -9,122 +8,50 @@ import pandas as pd
 import simulation
 
 HOME_EDGE = 2.5  # points the home team gets
-COLUMNS = ["team", "conference", "wins", "losses", "points_for", "points_against"]
 
 
 def load_queries():
     """Make a dictionary of {name: SQL} from queries.sql."""
     text = Path(__file__).with_name("queries.sql").read_text(encoding="utf-8")
     queries = {}
-    name = None
-    for line in text.splitlines():
-        if line.startswith("-- name: "):
-            name = line.replace("-- name: ", "").strip()
-            queries[name] = ""
-        elif name is not None:
-            queries[name] = queries[name] + line + "\n"
+    for block in text.split("\n-- name: ")[1:]:  # [0] is the comment at the top
+        name, sql = block.split("\n", 1)
+        queries[name] = sql
     return queries
 
 
 SQL = load_queries()
 
 
-def run(conn, name, **values):
-    """Run every statement in one block of queries.sql."""
-    code = ""
-    for line in SQL[name].splitlines():
-        if not line.strip().startswith("--"):
-            code = code + line + "\n"
-    for statement in code.split(";"):
-        if statement.strip() != "":
-            conn.execute(statement, values)
-
-
-def query(conn, name, **values):
-    """Run one SELECT and give back a list of rows (as dictionaries)."""
-    rows = []
-    for row in conn.execute(SQL[name], values):
-        rows.append(dict(row))
-    return rows
-
-
 def connect(teams, edge=HOME_EDGE):
-    """Make a new database with the teams, standings and win chances."""
+    """Make a new database with the teams, ratings, standings and win chances."""
     conn = sqlite3.connect(":memory:")
-    conn.row_factory = sqlite3.Row
     conn.create_function("norm_cdf", 1, simulation.normal_cdf)
-    run(conn, "schema")
-    for team in teams:
-        values = [team[column] for column in COLUMNS]
-        conn.execute("INSERT INTO teams (team, conference, wins, losses, points_for, points_against) "
-                     "VALUES (?, ?, ?, ?, ?, ?)", values)
-    run(conn, "ratings")
-    run(conn, "standings")
-    run(conn, "win_prob", edge=edge)
+    conn.execute(SQL["schema"])
+    teams.to_sql("teams", conn, if_exists="append", index=False)
+    conn.execute(SQL["ratings"])
+    conn.execute(SQL["standings"])
+    conn.execute(SQL["win_prob"], {"edge": edge})
     return conn
 
 
-def team_table(teams):
-    return query(connect(teams), "team_table")
+def query(teams, name, edge=HOME_EDGE, **values):
+    """Run one SELECT from queries.sql and give back a table."""
+    return pd.read_sql_query(SQL[name], connect(teams, edge), params=values)
 
 
-def conference_summary(teams):
-    return query(connect(teams), "conference_summary")
-
-
-def lesson_result(teams, name):
-    """Rows for one of the lesson queries."""
-    return query(connect(teams), name)
-
-
-def single_game(teams, a, b, edge=HOME_EDGE):
-    """(chance a wins at home, chance a wins on the road)."""
-    row = query(connect(teams, edge), "single_game", a=a, b=b)[0]
-    return row["p_home"], row["p_away"]
-
-
-def standings_table(teams):
-    """The standings from SQL as a table, best record first."""
-    return pd.DataFrame(query(connect(teams), "sim_standings"))
+def single_game(teams, home, away, edge=HOME_EDGE):
+    """Chance the home team wins."""
+    return query(teams, "single_game", edge, a=home, b=away)["p_home"][0]
 
 
 def simulate_series(teams, a, b, n=10_000, edge=HOME_EDGE, seed=1):
     """Play a best-of-7 between a and b, n times."""
     np.random.seed(seed)
-    return simulation.simulate_series(standings_table(teams), a, b, n, edge).to_dict("records")
+    return simulation.simulate_series(query(teams, "team_table"), a, b, n, edge)
 
 
 def simulate_playoffs(teams, n=5_000, edge=HOME_EDGE, seed=1):
     """Play the play-in and all four playoff rounds, n times."""
     np.random.seed(seed)
-    return simulation.simulate_playoffs(standings_table(teams), n, edge).to_dict("records")
-
-
-# The SQL box lets visitors type anything, so it is only allowed to read.
-READ_ONLY = [sqlite3.SQLITE_SELECT, sqlite3.SQLITE_READ, sqlite3.SQLITE_FUNCTION, 33]  # 33 = recursive
-
-
-def only_reading(action, *details):
-    if action in READ_ONLY:
-        return sqlite3.SQLITE_OK
-    return sqlite3.SQLITE_DENY
-
-
-def run_user_query(teams, sql, limit=200, seconds=2.0):
-    """Run one read-only query typed by a visitor. Gives back (column names, rows)."""
-    conn = connect(teams)
-    stop_time = time.monotonic() + seconds
-
-    def too_slow():
-        return time.monotonic() > stop_time
-
-    conn.set_authorizer(only_reading)
-    conn.set_progress_handler(too_slow, 1000)
-    if hasattr(conn, "setlimit"):
-        conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, 100_000)
-    cursor = conn.execute(sql)
-    if cursor.description is None:
-        raise sqlite3.Error("Only SELECT queries are allowed.")
-    names = [column[0] for column in cursor.description]
-    rows = [list(row) for row in cursor.fetchmany(limit)]
-    return names, rows
+    return simulation.simulate_playoffs(query(teams, "team_table"), n, edge)

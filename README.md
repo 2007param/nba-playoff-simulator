@@ -5,25 +5,12 @@ A Streamlit app that simulates the NBA play-in and playoffs thousands of times (
 Live app: https://param-nba-sim.streamlit.app
 
 ## The SQL
-All of it is in [`queries.sql`](queries.sql), organized by topic. The lesson queries show their results on the app's SQL Queries page.
+All of it is in [`queries.sql`](queries.sql). Part 1 is one practice query per lesson (`lesson1` to `lesson9`: SELECT, WHERE, ORDER BY, aggregates, GROUP BY, joins, CTEs, CASE WHEN, window functions). Part 2 runs the app: `teams`, `team_ratings`, `standings`, `win_prob`.
 
-| Topic | Where |
-|---|---|
-| 1. `SELECT`, `FROM`, `DISTINCT` | `lesson1_conferences` |
-| 2. `WHERE`, `AND`, `OR`, `IN`, `BETWEEN` | `lesson2_*` |
-| 3. `ORDER BY`, `LIMIT` | `lesson3_top_ten` |
-| 4. `COUNT`, `SUM`, `AVG`, `MIN`, `MAX` | `lesson4_league_totals` |
-| 5. `GROUP BY`, `HAVING` | `lesson5_winning_teams` |
-| 6. `INNER`, `LEFT`, `RIGHT`, `FULL JOIN` | `lesson6_*` |
-| 7. Subqueries and CTEs | `lesson7_*` |
-| 8. `CASE WHEN` and `NULL` | `lesson8_*` |
-| 9. Window functions | `lesson9_*`, `standings` |
-| 10. Real-world project | the app: `schema` onward, plus `simulation.py` |
-
-`db.py` loads the data and runs the queries. `simulation.py` takes the standings table from SQL and plays the play-in and playoffs with `np.random`, loops and pandas tables.
+`db.py` loads the data and runs the queries. `simulation.py` takes the standings from SQL and plays the play-in and playoffs with `np.random`, loops and pandas tables.
 
 ## App pages
-Title odds, series matchup, single game, team stats, a data workspace (upload a CSV or run your own read-only SQL), the queries themselves, interactive charts, a rule-based help bot, downloads, 8 interface languages and accessibility settings.
+Title odds, series matchup, single game, team stats and the SQL queries.
 
 ## Model
 1. **Rating:** `margin * games / (games + 15)`, where margin is average points scored minus allowed.
@@ -41,4 +28,4 @@ streamlit run streamlit_app.py
 Tests: `pip install pytest && pytest`
 
 ## Limitations
-No injuries, trades or schedule strength, and seeds are frozen at today's standings. The home edge and margin spread are assumed round numbers, not fitted. Accounts and form entries are a local demo and may reset.
+No injuries, trades or schedule strength, and seeds are frozen at today's standings. The home edge and margin spread are assumed round numbers, not fitted.
