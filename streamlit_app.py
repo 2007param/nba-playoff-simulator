@@ -2,6 +2,8 @@
 import sqlite3
 from pathlib import Path
 
+from contextlib import closing
+
 import pandas as pd
 import streamlit as st
 
@@ -47,7 +49,7 @@ def pick_two(teams, first, second):
 
 
 def super_bowl_page(teams, games, edge, injured, points):
-    st.write("Seeds come from today's standings. 5,000 simulations.")
+    st.write("Seeds come from today's standings. 5,000 simulations using the DSC 10 approach: sample winners, then count them.")
     result = playoffs(teams, games, edge, injured, points)
     st.bar_chart(result.head(10), x="team", y="super_bowl", horizontal=True, sort="-super_bowl",
                  x_label="", y_label="Chance of winning the Super Bowl", color="#176A54")
@@ -178,19 +180,19 @@ def team_stats_page(teams, games, edge, injured, points):
 def mini_bracket():
     """Run data.sql, then bracket.sql one statement at a time. Keep each result table."""
     folder = Path(__file__).parent
-    conn = sqlite3.connect(":memory:")
-    conn.executescript((folder / "data.sql").read_text(encoding="utf-8"))
-    steps, shown, statement = [], "", ""
-    for line in (folder / "bracket.sql").read_text(encoding="utf-8").splitlines(keepends=True):
-        statement += line
-        if sqlite3.complete_statement(statement):
-            cursor = conn.execute(statement)
-            shown += statement
-            statement = ""
-            if cursor.description:  # only SELECTs give back rows
-                names = [column[0] for column in cursor.description]
-                steps.append((shown.strip(), pd.DataFrame(cursor.fetchall(), columns=names)))
-                shown = ""
+    with closing(sqlite3.connect(":memory:")) as conn:
+        conn.executescript((folder / "data.sql").read_text(encoding="utf-8"))
+        steps, shown, statement = [], "", ""
+        for line in (folder / "bracket.sql").read_text(encoding="utf-8").splitlines(keepends=True):
+            statement += line
+            if sqlite3.complete_statement(statement):
+                cursor = conn.execute(statement)
+                shown += statement
+                statement = ""
+                if cursor.description:  # only SELECTs give back rows
+                    names = [column[0] for column in cursor.description]
+                    steps.append((shown.strip(), pd.DataFrame(cursor.fetchall(), columns=names)))
+                    shown = ""
     return steps
 
 

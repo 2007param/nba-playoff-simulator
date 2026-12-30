@@ -1,12 +1,12 @@
 """The Monte Carlo simulation, written with numpy and tables like in DSC 10."""
-from math import erf, sqrt
-
+import babypandas as bpd
 import numpy as np
+from scipy.stats import norm
 
 
 def normal_cdf(z):
     """Area under the standard normal curve to the left of z."""
-    return 0.5 * (1 + erf(z / sqrt(2)))
+    return norm.cdf(z)
 
 
 def win_chance(rating_a, rating_b, edge):
@@ -14,22 +14,22 @@ def win_chance(rating_a, rating_b, edge):
     return normal_cdf((rating_a - rating_b + edge) / 13.5)
 
 
-def play_game(ratings, home, away, edge):
-    """Play one game and give back the winner."""
-    if np.random.random() < win_chance(ratings[home], ratings[away], edge):
-        return home
-    return away
+def play_game(home, away, chance):
+    """Draw one winner. The two probabilities add to 1."""
+    return np.random.choice([home, away], p=[chance, 1 - chance])
 
 
-def play_conference(ratings, seeds, edge, log):
+def play_conference(chances, seeds, log):
     """Three rounds for one conference. seeds[0] is the 1 seed.
 
     Numbers 0 to 6 below are places in the seeding, so a smaller number
     is a better seed and plays at home. Every game is written down in log.
     """
     def game(round_name, high, low):
-        log.append((round_name, seeds[high], seeds[low]))
-        winner = play_game(ratings, seeds[high], seeds[low], edge)
+        home, away = seeds[high], seeds[low]
+        if log is not None:
+            log.append((round_name, home, away))
+        winner = play_game(home, away, chances[home, away])
         if winner == seeds[high]:
             return high
         return low
@@ -51,35 +51,47 @@ def simulate_playoffs(standings, n, edge, log=None):
 
     Give log an empty list to get back every simulated game (for the bracket page).
     """
-    if log is None:
-        log = []
+    if not isinstance(standings, bpd.DataFrame):
+        standings = bpd.DataFrame(data=standings)
     ratings = np.array(standings.get("rating"))
     conference = np.array(standings.get("conference"))
     seed = np.array(standings.get("seed"))
-    # the table is sorted by seed, so these are the 7 playoff teams in order
+    # The table is sorted by seed; take the row numbers of the playoff teams.
     afc = np.where((conference == "American") & (seed <= 7))[0]
     nfc = np.where((conference == "National") & (seed <= 7))[0]
 
-    conference_wins = np.zeros(len(ratings))
-    titles = np.zeros(len(ratings))
+    # Matchup odds do not change during a run. Compute them once, not each game.
+    gaps = ratings.reshape(-1, 1) - ratings
+    home_chances = win_chance(gaps, 0, edge)
+    neutral_chances = win_chance(gaps, 0, 0)
 
-    for i in np.arange(n):
-        afc_champion = play_conference(ratings, afc, edge, log)
-        nfc_champion = play_conference(ratings, nfc, edge, log)
-        # the Super Bowl is on a neutral field, so no home edge
-        log.append(("Super Bowl", afc_champion, nfc_champion))
-        champion = play_game(ratings, afc_champion, nfc_champion, 0)
+    afc_winners = np.array([], dtype=int)
+    nfc_winners = np.array([], dtype=int)
+    champions = np.array([], dtype=int)
+    for i in range(n):
+        afc_winner = play_conference(home_chances, afc, log)
+        nfc_winner = play_conference(home_chances, nfc, log)
+        if log is not None:
+            log.append(("Super Bowl", afc_winner, nfc_winner))
+        chance = neutral_chances[afc_winner, nfc_winner]
+        champion = play_game(afc_winner, nfc_winner, chance)
 
-        conference_wins[afc_champion] = conference_wins[afc_champion] + 1
-        conference_wins[nfc_champion] = conference_wins[nfc_champion] + 1
-        titles[champion] = titles[champion] + 1
+        afc_winners = np.append(afc_winners, afc_winner)
+        nfc_winners = np.append(nfc_winners, nfc_winner)
+        champions = np.append(champions, champion)
 
-    table = standings.assign(
-        rating=np.round(ratings, 2),
-        win_conference=conference_wins / n,
-        super_bowl=titles / n,
-    )
+    conference_odds = np.array([])
+    title_odds = np.array([])
+    for team in range(len(ratings)):
+        wins = np.count_nonzero(afc_winners == team) + np.count_nonzero(nfc_winners == team)
+        conference_odds = np.append(conference_odds, wins / n)
+        title_odds = np.append(title_odds, np.count_nonzero(champions == team) / n)
+
+    table = standings.assign(rating=np.round(ratings, 2),
+                             win_conference=conference_odds, super_bowl=title_odds)
     table = table[table.get("seed") <= 7]
     table = table.sort_values(by=["super_bowl", "win_conference", "rating"], ascending=False)
-    return table.get(["team", "conference", "seed", "wins", "losses", "ties", "rating",
-                      "win_conference", "super_bowl"])
+    columns = ["team", "conference", "seed", "wins", "losses", "ties", "rating",
+               "win_conference", "super_bowl"]
+    # Streamlit and the existing reporting code consume regular pandas tables.
+    return table.get(columns).to_df()

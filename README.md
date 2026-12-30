@@ -16,6 +16,13 @@ The **SQL Queries** page is a separate 4-team mini bracket Monte Carlo written i
 
 Code: `queries.sql` (ratings), `db.py`, `simulation.py`, `history.py`, `vegas.py`, `streamlit_app.py`.
 
+## Where to start
+- **Python (`simulation.py`):** `play_game` uses `np.random.choice` to choose one winner from two teams. `play_conference` sets up the games and reseeds after the wild card. `simulate_playoffs` repeats the bracket in a `for` loop, saves winners with `np.append`, counts them with `np.count_nonzero`, and puts the fractions into a BabyPandas table.
+- **SQL (`queries.sql`):** `ratings_step` joins team, game, and opponent tables and adds up the adjusted scores. `team_table` uses `WITH` and `CASE` to build the final ratings and injury what-if without changing saved data. Python runs the same SELECT 50 times and handles the normal probability calculation.
+- **SQL mini bracket (`bracket.sql`):** read the labeled queries in order. The final `WITH` query finds the teams, picks both semifinal winners, then counts titles. `RANDOM()` supplies independent dice rolls; saving those rolls in a table keeps each roll fixed for that trial. The `CREATE`, `INSERT`, and `DROP` statements are setup, not analysis queries.
+
+The Streamlit pages, ESPN download, SQLite hookup, and exact normal win formula are outside the introductory simulation. Regular pandas is still used where the app needs to talk to SQLite, build the weekly chart, or display results.
+
 ## Test on the 2025 season
 `python backtest.py` predicts each game from week 5 through the Super Bowl using only earlier games (221 games). The settings were fixed before the test.
 
