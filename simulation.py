@@ -1,16 +1,12 @@
 """The Monte Carlo simulation, written with numpy and tables like in DSC 10."""
-from math import erf, sqrt
-
+import babypandas as bpd
 import numpy as np
-import pandas as pd
-
-# In a best of 7 the better team is home in games 1, 2, 5 and 7 (2-2-1-1-1)
-HIGH_AT_HOME = np.array([True, True, False, False, True, False, True])
+from scipy.stats import norm
 
 
 def normal_cdf(z):
     """Area under the standard normal curve to the left of z."""
-    return 0.5 * (1 + erf(z / sqrt(2)))
+    return norm.cdf(z)
 
 
 def win_chance(rating_a, rating_b, edge):
@@ -18,22 +14,32 @@ def win_chance(rating_a, rating_b, edge):
     return normal_cdf((rating_a - rating_b + edge) / 13)
 
 
-def series_games(ratings, high, low, edge):
+def all_chances(ratings, edge):
+    """Two tables of odds for every matchup, so we only work them out once.
+
+    at_home[a, b] is the chance team a beats team b at a's arena,
+    on_road[a, b] is the chance team a beats team b at b's arena.
+    """
+    gaps = ratings.reshape(-1, 1) - ratings
+    return win_chance(gaps, 0, edge), win_chance(gaps, 0, -edge)
+
+
+def series_games(high_at_home, high_on_road):
     """Simulate 7 games. True means the better team (high) won that game."""
-    p_home = win_chance(ratings[high], ratings[low], edge)
-    p_away = win_chance(ratings[high], ratings[low], -edge)
-    chances = np.where(HIGH_AT_HOME, p_home, p_away)
-    return np.random.random(7) < chances
+    home = np.random.choice([True, False], 4, p=[high_at_home, 1 - high_at_home])
+    road = np.random.choice([True, False], 3, p=[high_on_road, 1 - high_on_road])
+    # In a best of 7 the better team is home in games 1, 2, 5 and 7 (2-2-1-1-1)
+    return np.array([home[0], home[1], road[0], road[1], home[2], road[2], home[3]])
 
 
 # Teams are numbered by their row in the standings table (0 = best record),
 # so the smaller number always gets home court.
 
-def play_series(ratings, team_a, team_b, edge):
+def play_series(at_home, on_road, team_a, team_b):
     """Winner of one best of 7. Playing all 7 gives the same winner as stopping at 4."""
     high = min(team_a, team_b)
     low = max(team_a, team_b)
-    games = series_games(ratings, high, low, edge)
+    games = series_games(at_home[high, low], on_road[high, low])
     if np.count_nonzero(games) >= 4:
         return high
     return low
@@ -58,81 +64,97 @@ def simulate_series(standings, team_a, team_b, n, edge):
     names = np.array(standings.get("team"))
     high = min(np.where(names == team_a)[0][0], np.where(names == team_b)[0][0])
     low = max(np.where(names == team_a)[0][0], np.where(names == team_b)[0][0])
+    at_home, on_road = all_chances(ratings, edge)
 
     winners = np.array([])
     lengths = np.array([])
     for i in np.arange(n):
-        games = series_games(ratings, high, low, edge)
+        games = series_games(at_home[high, low], on_road[high, low])
         if np.count_nonzero(games) >= 4:
             winners = np.append(winners, names[high])
         else:
             winners = np.append(winners, names[low])
         lengths = np.append(lengths, series_length(games))
 
-    results = pd.DataFrame().assign(winner=winners, games=lengths.astype(int), chance=1)
+    results = bpd.DataFrame().assign(winner=winners, games=lengths.astype(int),
+                                     chance=np.ones(n))
     counts = results.groupby(["games", "winner"]).count().reset_index()
-    return counts.assign(chance=counts.get("chance") / n).get(["winner", "games", "chance"])
+    counts = counts.assign(chance=counts.get("chance") / n)
+    # Streamlit works with regular pandas tables, so convert at the end.
+    return counts.get(["winner", "games", "chance"]).to_df()
 
 
-def play_game(ratings, home, away, edge):
+def play_game(home, away, chance):
+    """Draw one winner. The two probabilities add to 1."""
+    return np.random.choice([home, away], p=[chance, 1 - chance])
+
+
+def play_in(at_home, home, away):
     """One play-in game. Gives back (winner, loser)."""
-    if np.random.random() < win_chance(ratings[home], ratings[away], edge):
+    winner = play_game(home, away, at_home[home, away])
+    if winner == home:
         return home, away
     return away, home
 
 
-def play_conference(ratings, seeds, edge):
+def play_conference(at_home, on_road, seeds):
     """Play-in plus three rounds for one conference. seeds[0] is the 1 seed.
 
     Gives back (the 8 playoff teams, the conference champion).
     """
-    seventh, loser = play_game(ratings, seeds[6], seeds[7], edge)
-    ninth_tenth_winner, _ = play_game(ratings, seeds[8], seeds[9], edge)
-    eighth, _ = play_game(ratings, loser, ninth_tenth_winner, edge)
+    seventh, loser = play_in(at_home, seeds[6], seeds[7])
+    ninth_tenth_winner, _ = play_in(at_home, seeds[8], seeds[9])
+    eighth, _ = play_in(at_home, loser, ninth_tenth_winner)
     field = [seeds[0], seeds[1], seeds[2], seeds[3], seeds[4], seeds[5], seventh, eighth]
 
     # first round: 1 vs 8, 4 vs 5, 3 vs 6, 2 vs 7
-    one_eight = play_series(ratings, field[0], field[7], edge)
-    four_five = play_series(ratings, field[3], field[4], edge)
-    three_six = play_series(ratings, field[2], field[5], edge)
-    two_seven = play_series(ratings, field[1], field[6], edge)
+    one_eight = play_series(at_home, on_road, field[0], field[7])
+    four_five = play_series(at_home, on_road, field[3], field[4])
+    three_six = play_series(at_home, on_road, field[2], field[5])
+    two_seven = play_series(at_home, on_road, field[1], field[6])
 
     # second round and conference finals
-    top_half = play_series(ratings, one_eight, four_five, edge)
-    bottom_half = play_series(ratings, three_six, two_seven, edge)
-    champion = play_series(ratings, top_half, bottom_half, edge)
+    top_half = play_series(at_home, on_road, one_eight, four_five)
+    bottom_half = play_series(at_home, on_road, three_six, two_seven)
+    champion = play_series(at_home, on_road, top_half, bottom_half)
     return field, champion
 
 
 def simulate_playoffs(standings, n, edge):
     """Play the whole postseason n times and count how often each team gets there."""
+    if not isinstance(standings, bpd.DataFrame):
+        standings = bpd.DataFrame(data=standings)
     ratings = np.array(standings.get("rating"))
     conference = np.array(standings.get("conference"))
     east = np.where(conference == "Eastern")[0]
     west = np.where(conference == "Western")[0]
+    at_home, on_road = all_chances(ratings, edge)
 
-    teams = len(ratings)
-    playoffs = np.zeros(teams)
-    conference_wins = np.zeros(teams)
-    titles = np.zeros(teams)
-
+    playoff_teams = np.array([], dtype=int)
+    conference_champions = np.array([], dtype=int)
+    champions = np.array([], dtype=int)
     for i in np.arange(n):
-        east_field, east_champion = play_conference(ratings, east, edge)
-        west_field, west_champion = play_conference(ratings, west, edge)
-        champion = play_series(ratings, east_champion, west_champion, edge)
+        east_field, east_champion = play_conference(at_home, on_road, east)
+        west_field, west_champion = play_conference(at_home, on_road, west)
+        champion = play_series(at_home, on_road, east_champion, west_champion)
 
-        for team in east_field + west_field:
-            playoffs[team] = playoffs[team] + 1
-        conference_wins[east_champion] = conference_wins[east_champion] + 1
-        conference_wins[west_champion] = conference_wins[west_champion] + 1
-        titles[champion] = titles[champion] + 1
+        playoff_teams = np.append(playoff_teams, east_field + west_field)
+        conference_champions = np.append(conference_champions, [east_champion, west_champion])
+        champions = np.append(champions, champion)
 
-    table = standings.assign(
-        rating=np.round(ratings, 2),
-        playoffs=playoffs / n,
-        win_conference=conference_wins / n,
-        title=titles / n,
-    )
+    playoff_odds = np.array([])
+    conference_odds = np.array([])
+    title_odds = np.array([])
+    for team in np.arange(len(ratings)):
+        playoff_odds = np.append(playoff_odds, np.count_nonzero(playoff_teams == team) / n)
+        conference_odds = np.append(conference_odds,
+                                    np.count_nonzero(conference_champions == team) / n)
+        title_odds = np.append(title_odds, np.count_nonzero(champions == team) / n)
+
+    table = standings.assign(rating=np.round(ratings, 2), playoffs=playoff_odds,
+                             win_conference=conference_odds, title=title_odds)
     table = table.sort_values(by=["title", "win_conference", "rating"], ascending=False)
-    return table.get(["team", "conference", "seed", "wins", "losses", "rating",
-                      "playoffs", "win_conference", "title"])
+    columns = ["team", "conference", "seed", "wins", "losses", "rating",
+               "playoffs", "win_conference", "title"]
+    # Streamlit works with regular pandas tables, so convert at the end.
+    return table.get(columns).to_df()

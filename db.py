@@ -1,5 +1,6 @@
 """Put the team stats into SQLite, run queries.sql, and start the simulations."""
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import numpy as np
@@ -23,35 +24,39 @@ def load_queries():
 SQL = load_queries()
 
 
-def connect(teams, edge=HOME_EDGE):
-    """Make a new database with the teams, ratings, standings and win chances."""
+def connect(teams):
+    """Make a new database with the teams, ratings and standings tables."""
     conn = sqlite3.connect(":memory:")
-    conn.create_function("norm_cdf", 1, simulation.normal_cdf)
-    conn.execute(SQL["schema"])
-    teams.to_sql("teams", conn, if_exists="append", index=False)
-    conn.execute(SQL["ratings"])
-    conn.execute(SQL["standings"])
-    conn.execute(SQL["win_prob"], {"edge": edge})
+    numbered = teams.assign(team_id=np.arange(1, len(teams) + 1))
+    numbered.to_sql("teams", conn, index=False)
+    ratings = pd.read_sql_query(SQL["ratings"], conn)
+    ratings.to_sql("team_ratings", conn, index=False)
+    standings = pd.read_sql_query(SQL["standings"], conn)
+    standings.to_sql("standings", conn, index=False)
     return conn
 
 
-def query(teams, name, edge=HOME_EDGE, **values):
+def query(teams, name):
     """Run one SELECT from queries.sql and give back a table."""
-    return pd.read_sql_query(SQL[name], connect(teams, edge), params=values)
+    with closing(connect(teams)) as conn:
+        return pd.read_sql_query(SQL[name], conn)
 
 
 def single_game(teams, home, away, edge=HOME_EDGE):
     """Chance the home team wins."""
-    return query(teams, "single_game", edge, a=home, b=away)["p_home"][0]
+    ratings = query(teams, "team_table").set_index("team").get("rating")
+    return simulation.win_chance(ratings.loc[home], ratings.loc[away], edge)
 
 
 def simulate_series(teams, a, b, n=10_000, edge=HOME_EDGE, seed=1):
     """Play a best-of-7 between a and b, n times."""
+    table = query(teams, "team_table")
     np.random.seed(seed)
-    return simulation.simulate_series(query(teams, "team_table"), a, b, n, edge)
+    return simulation.simulate_series(table, a, b, n, edge)
 
 
 def simulate_playoffs(teams, n=5_000, edge=HOME_EDGE, seed=1):
     """Play the play-in and all four playoff rounds, n times."""
+    table = query(teams, "team_table")
     np.random.seed(seed)
-    return simulation.simulate_playoffs(query(teams, "team_table"), n, edge)
+    return simulation.simulate_playoffs(table, n, edge)

@@ -1,11 +1,11 @@
--- All of the SQL for the app is in this file.
+-- All of the SQL for the app is in this file. It only uses the 10 lessons.
 -- db.py runs each block by the name after "-- name:".
 --
 -- PART 1: practice queries, one per lesson (lesson1 to lesson9).
 --         Their results show on the app's "SQL Queries" page.
--- PART 2: the queries that run the app ("schema" down).
---         teams -> team_ratings -> standings -> win_prob
---         Then simulation.py plays the games.
+-- PART 2: the queries that run the app ("ratings" down).
+--         teams -> team_ratings -> standings
+--         Python saves each result as a table. simulation.py plays the games.
 
 -- name: lesson1_conferences
 -- LESSON 1: SELECT, FROM, DISTINCT
@@ -88,57 +88,31 @@ SELECT conference, team, ROUND(rating, 2) AS rating,
        RANK() OVER (PARTITION BY conference ORDER BY rating DESC) AS rating_rank
 FROM team_ratings;
 
--- name: schema
--- LESSON 10: the real project. SQL gets the data ready, simulation.py plays the games.
-CREATE TABLE teams (
-    team_id        INTEGER PRIMARY KEY,
-    team           TEXT,
-    conference     TEXT,
-    wins           INTEGER,
-    losses         INTEGER,
-    points_for     REAL,
-    points_against REAL
-);
-
 -- name: ratings
+-- LESSON 10: the real project. SQL gets the data ready, simulation.py plays the games.
+-- LESSON 8: CASE WHEN stops us dividing by 0 before a team has played.
 -- rating = average point margin, shrunk toward 0 when a team has played few games
-CREATE TABLE team_ratings AS
-SELECT *,
+SELECT team_id, team, conference, wins, losses, points_for, points_against,
        (points_for - points_against) * (wins + losses) / (wins + losses + 15.0) AS rating,
-       wins * 1.0 / MAX(wins + losses, 1) AS win_pct
+       CASE
+           WHEN wins + losses = 0 THEN 0.0
+           ELSE wins * 1.0 / (wins + losses)
+       END AS win_pct
 FROM teams;
 
 -- name: standings
 -- LESSON 9: ROW_NUMBER() numbers the teams from best to worst
 -- (better = higher win_pct, then higher rating, then team_id to break ties)
 -- seed restarts at 1 in each conference, league_rank counts across the league
-CREATE TABLE standings AS
-SELECT *,
+SELECT team_id, team, conference, wins, losses, points_for, points_against, rating, win_pct,
        ROW_NUMBER() OVER (PARTITION BY conference
                           ORDER BY win_pct DESC, rating DESC, team_id) AS seed,
        ROW_NUMBER() OVER (ORDER BY win_pct DESC, rating DESC, team_id) AS league_rank
 FROM team_ratings
 ORDER BY team_id;
 
--- name: win_prob
--- LESSON 6: joining a table with itself gives every pair
--- chance team a beats team b, at home and on the road, for every pair of teams
-CREATE TABLE win_prob AS
-SELECT a.team_id AS a, b.team_id AS b,
-       norm_cdf((a.rating - b.rating + :edge) / 13.0) AS p_home,
-       norm_cdf((a.rating - b.rating - :edge) / 13.0) AS p_away
-FROM team_ratings AS a, team_ratings AS b;
-
 -- name: team_table
--- every team, best record first (used by the app and by simulation.py)
+-- LESSON 3: every team, best record first (used by the app and by simulation.py)
 SELECT team, conference, seed, wins, losses, points_for, points_against, win_pct, rating
 FROM standings
 ORDER BY league_rank;
-
--- name: single_game
--- LESSONS 2 and 6
-SELECT p.p_home, p.p_away
-FROM win_prob AS p
-JOIN teams AS x ON x.team_id = p.a
-JOIN teams AS y ON y.team_id = p.b
-WHERE x.team = :a AND y.team = :b;
