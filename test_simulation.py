@@ -1,3 +1,6 @@
+import sqlite3
+from pathlib import Path
+
 import pandas as pd
 import pytest
 
@@ -29,9 +32,13 @@ def test_same_seed_same_answer():
     assert db.simulate_playoffs(TEAMS, GAMES, n=500).equals(db.simulate_playoffs(TEAMS, GAMES, n=500))
 
 
-@pytest.mark.parametrize("name", [n for n in db.SQL if n.startswith("lesson")])
-def test_lesson_queries_return_rows(name):
-    assert len(db.query(TEAMS, GAMES, name)) > 0
+def test_mini_bracket_adds_up_to_100_percent():
+    conn = sqlite3.connect(":memory:")
+    conn.executescript(Path("data.sql").read_text(encoding="utf-8"))
+    for statement in Path("bracket.sql").read_text(encoding="utf-8").split(";")[:-1]:
+        rows = conn.execute(statement).fetchall()
+    assert len(rows) == 4
+    assert sum(percent for team, percent in rows) == pytest.approx(100)
 
 
 def test_schedule_ratings_have_settled():

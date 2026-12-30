@@ -1,4 +1,8 @@
 """NFL Playoff Simulator: SQL (queries.sql) for the data, numpy (simulation.py) for the games."""
+import sqlite3
+from pathlib import Path
+
+import pandas as pd
 import streamlit as st
 
 import db
@@ -170,13 +174,33 @@ def team_stats_page(teams, games, edge, injured, points):
     st.caption("Source: ESPN standings and scores. schedule = average opponent rating, higher is harder.")
 
 
+@st.cache_data
+def mini_bracket():
+    """Run data.sql, then bracket.sql one statement at a time. Keep each result table."""
+    folder = Path(__file__).parent
+    conn = sqlite3.connect(":memory:")
+    conn.executescript((folder / "data.sql").read_text(encoding="utf-8"))
+    steps, shown, statement = [], "", ""
+    for line in (folder / "bracket.sql").read_text(encoding="utf-8").splitlines(keepends=True):
+        statement += line
+        if sqlite3.complete_statement(statement):
+            cursor = conn.execute(statement)
+            shown += statement
+            statement = ""
+            if cursor.description:  # only SELECTs give back rows
+                names = [column[0] for column in cursor.description]
+                steps.append((shown.strip(), pd.DataFrame(cursor.fetchall(), columns=names)))
+                shown = ""
+    return steps
+
+
 def queries_page(teams, games, edge, injured, points):
-    st.write("Read straight from queries.sql. The lesson queries also show their results.")
-    for name, sql in db.SQL.items():
-        with st.expander(name):
-            st.code(sql, language="sql")
-            if name.startswith("lesson"):
-                st.dataframe(db.query(teams, games, name, edge, injured=injured, points=points), hide_index=True)
+    st.write("A mini Monte Carlo written in SQL: Bills vs Broncos, 49ers vs Bears, and the winners meet. "
+             "It uses results saved through week 16, so the sidebar settings do not change it. "
+             "It is a simpler model than the Super Bowl Odds page, so its numbers are different.")
+    for sql, table in mini_bracket():
+        st.code(sql, language="sql")
+        st.dataframe(table, hide_index=True)
 
 
 PAGES = {"Super Bowl Odds": super_bowl_page, "Bracket Paths": bracket_page, "Odds by Week": week_page, "Single Game": single_game_page,

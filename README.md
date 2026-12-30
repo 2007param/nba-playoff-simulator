@@ -12,7 +12,9 @@ A Streamlit app that plays the NFL playoffs thousands of times (Monte Carlo) to 
 
 **What-If Picks** lets you choose every playoff winner and shows how likely that exact bracket is. **Vs Vegas** puts the model next to DraftKings spreads and Super Bowl odds saved Dec 29, 2026 (sources in `vegas.py`; 2025 closing lines from [nflverse](https://github.com/nflverse/nfldata)). **Bad weather** on Single Game is a manual guess that shrinks the rating gap, not weather data.
 
-Code: `queries.sql` (lessons and ratings), `db.py`, `simulation.py`, `history.py`, `vegas.py`, `streamlit_app.py`.
+The **SQL Queries** page is a separate 4-team mini bracket Monte Carlo written in SQL (`data.sql`, then `bracket.sql`).
+
+Code: `queries.sql` (ratings), `db.py`, `simulation.py`, `history.py`, `vegas.py`, `streamlit_app.py`.
 
 ## Test on the 2025 season
 `python backtest.py` predicts each game from week 5 through the Super Bowl using only earlier games (221 games). The settings were fixed before the test.
