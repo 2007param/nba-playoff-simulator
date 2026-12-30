@@ -1,31 +1,39 @@
-# NBA Playoff Simulator
+# NFL Playoff Simulator
 
-A Streamlit app that simulates the NBA play-in and playoffs thousands of times (Monte Carlo) to estimate title odds, series odds and single-game odds. **SQL on SQLite prepares and analyzes the data, and numpy runs the simulation** ([`simulation.py`](simulation.py)).
+A Streamlit app that plays the NFL playoffs thousands of times (Monte Carlo) to estimate Super Bowl and single-game odds. SQL (SQLite) prepares the data and rates the teams, numpy plays the games.
 
-Live app: https://param-nba-sim.streamlit.app
+## How it works
+1. **Data:** standings and every finished game from ESPN (saved copy from Dec 29, 2026 as backup).
+2. **Rating with strength of schedule:** one game is worth the point margin, minus 2 for home field, plus the opponent's rating. A team's rating is the total divided by (games + 5). SQL repeats this 50 times until the ratings stop moving.
+3. **One game:** the margin is normal with mean `rating_A - rating_B`, plus 2 for the home team, and standard deviation 13.5.
+4. **Playoffs:** the real 14-team bracket. Seed 1 rests in round one, the best seed left plays the worst, and the Super Bowl is on a neutral field.
 
-## The SQL
-All of it is in [`queries.sql`](queries.sql). Part 1 is one practice query per lesson (`lesson1` to `lesson9`: SELECT, WHERE, ORDER BY, aggregates, GROUP BY, joins, CTEs, CASE WHEN, window functions). Part 2 runs the app: `teams`, `team_ratings`, `standings`, `win_prob`.
+**Extras:** Bracket Paths shows how far each playoff team gets and who it likely meets. Injured QB takes points you choose off one team. Odds by Week redraws the odds after each week from real scores, with seeds estimated from the records (ESPN gives only current seeds).
 
-`db.py` loads the data and runs the queries. `simulation.py` takes the standings from SQL and plays the play-in and playoffs with `np.random`, loops and pandas tables.
+**What-If Picks** lets you choose every playoff winner and shows how likely that exact bracket is. **Vs Vegas** puts the model next to DraftKings spreads and Super Bowl odds saved Dec 29, 2026 (sources in `vegas.py`; 2025 closing lines from [nflverse](https://github.com/nflverse/nfldata)). **Bad weather** on Single Game is a manual guess that shrinks the rating gap, not weather data.
 
-## App pages
-Title odds, series matchup, single game, team stats and the SQL queries.
+Code: `queries.sql` (lessons and ratings), `db.py`, `simulation.py`, `history.py`, `vegas.py`, `streamlit_app.py`.
 
-## Model
-1. **Rating:** `margin * games / (games + 15)`, where margin is average points scored minus allowed.
-2. **One game:** the margin is normal with mean `rating_A - rating_B ± home edge (2.5)` and standard deviation 13.
-3. **Series:** up to 7 draws in the 2-2-1-1-1 home pattern; first to 4 wins. The better record hosts.
-4. **Playoffs:** seed by win percentage, play the play-in and bracket, repeat.
+## Test on the 2025 season
+`python backtest.py` predicts each game from week 5 through the Super Bowl using only earlier games (221 games). The settings were fixed before the test.
 
-Stats come from ESPN's standings feed, with a saved snapshot (`team_stats.csv`) as backup.
+| | Picked the winner | Brier score (lower is better) |
+|---|---|---|
+| Vegas closing lines | 63.8% | 0.215 |
+| This model | 62.4% | 0.221 |
+| Without strength of schedule | 64.3% | 0.219 |
+| Just pick the better record | 67.4% | |
+| Always pick the home team | 51.1% | |
+| Coin flip | 50% | 0.250 |
 
-## Run locally
+The model beats a coin flip, but it trails Vegas, it picked fewer winners than simply taking the better record, and strength of schedule did not help in 2025. Before the 2025 playoffs it had the eventual champion, Seattle, first at 31.7%. That is one season and one champion, so it proves little.
+
+## Run it
 ```bash
 pip install -r requirements.txt
 streamlit run streamlit_app.py
 ```
 Tests: `pip install pytest && pytest`
 
-## Limitations
-No injuries, trades or schedule strength, and seeds are frozen at today's standings. The home edge and margin spread are assumed round numbers, not fitted.
+## Limits
+Injuries are not predicted (the QB slider is your own guess). Past-week seeds use simplified tiebreakers. Home edge (2), spread (13.5) and shrink (5) are assumed round numbers, not fitted. Seeds are frozen at today's standings while the regular season is still going. Not betting advice.

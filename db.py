@@ -7,7 +7,8 @@ import pandas as pd
 
 import simulation
 
-HOME_EDGE = 2.5  # points the home team gets
+HOME_EDGE = 2.0  # points the home team gets
+ROUNDS = 50  # passes over the ratings. 1 pass = ignore strength of schedule
 
 
 def load_queries():
@@ -23,35 +24,57 @@ def load_queries():
 SQL = load_queries()
 
 
-def connect(teams, edge=HOME_EDGE):
-    """Make a new database with the teams, ratings, standings and win chances."""
+def connect(teams, games, edge=HOME_EDGE, rounds=ROUNDS, injured=None, points=0.0):
+    """Make a new database with the teams, games, ratings and win chances."""
     conn = sqlite3.connect(":memory:")
     conn.create_function("norm_cdf", 1, simulation.normal_cdf)
     conn.execute(SQL["schema"])
     teams.to_sql("teams", conn, if_exists="append", index=False)
-    conn.execute(SQL["ratings"])
-    conn.execute(SQL["standings"])
-    conn.execute(SQL["win_prob"], {"edge": edge})
+    conn.execute(SQL["games_schema"])
+    games.to_sql("games", conn, if_exists="append", index=False)
+    conn.execute(SQL["ratings_start"])
+    for i in range(rounds):
+        conn.execute(SQL["ratings_step"], {"edge": edge})
+        conn.execute("DROP TABLE ratings")
+        conn.execute("ALTER TABLE new_ratings RENAME TO ratings")
+    conn.execute(SQL["injury"], {"team": injured, "points": points})
+    conn.execute(SQL["team_ratings"])
+    conn.execute(SQL["win_prob"], {"edge": edge, "keep": 1.0})
     return conn
 
 
-def query(teams, name, edge=HOME_EDGE, **values):
+def query(teams, games, name, edge=HOME_EDGE, rounds=ROUNDS, injured=None, points=0.0, **values):
     """Run one SELECT from queries.sql and give back a table."""
-    return pd.read_sql_query(SQL[name], connect(teams, edge), params=values)
+    conn = connect(teams, games, edge, rounds, injured, points)
+    return pd.read_sql_query(SQL[name], conn, params=values)
 
 
-def single_game(teams, home, away, edge=HOME_EDGE):
-    """Chance the home team wins."""
-    return query(teams, "single_game", edge, a=home, b=away)["p_home"][0]
+def single_game(teams, games, home, away, edge=HOME_EDGE, neutral=False, injured=None, points=0.0,
+                weather=0.0):
+    """Chance the home team wins. weather: 0 = normal, 0.5 = rating gap cut in half."""
+    conn = connect(teams, games, edge, injured=injured, points=points)
+    if neutral:  # same ratings, but nobody gets the home boost
+        edge = 0
+    conn.execute("DROP TABLE win_prob")
+    conn.execute(SQL["win_prob"], {"edge": edge, "keep": 1 - weather})
+    return pd.read_sql_query(SQL["single_game"], conn, params={"a": home, "b": away})["p_home"][0]
 
 
-def simulate_series(teams, a, b, n=10_000, edge=HOME_EDGE, seed=1):
-    """Play a best-of-7 between a and b, n times."""
+def simulate_playoffs(teams, games, n=5_000, edge=HOME_EDGE, seed=1, injured=None, points=0.0):
+    """Play all four playoff rounds, n times."""
+    table = query(teams, games, "team_table", edge, injured=injured, points=points)
     np.random.seed(seed)
-    return simulation.simulate_series(query(teams, "team_table"), a, b, n, edge)
+    return simulation.simulate_playoffs(table, n, edge)
 
 
-def simulate_playoffs(teams, n=5_000, edge=HOME_EDGE, seed=1):
-    """Play the play-in and all four playoff rounds, n times."""
+def playoff_paths(teams, games, n=5_000, edge=HOME_EDGE, seed=1, injured=None, points=0.0):
+    """Same simulations as above, but give back every game each team played."""
+    table = query(teams, games, "team_table", edge, injured=injured, points=points)
     np.random.seed(seed)
-    return simulation.simulate_playoffs(query(teams, "team_table"), n, edge)
+    log = []
+    simulation.simulate_playoffs(table, n, edge, log)
+    log = pd.DataFrame(log, columns=["round", "team", "opponent"])
+    # each game counts for both teams
+    both = pd.concat([log, log.rename(columns={"team": "opponent", "opponent": "team"})])
+    names = dict(enumerate(table["team"]))
+    return both.assign(team=both["team"].map(names), opponent=both["opponent"].map(names))
